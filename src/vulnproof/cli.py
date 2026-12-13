@@ -34,7 +34,7 @@ def evaluate(inventory,feed):
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument("--inventory",required=True);p.add_argument("--advisories",required=True);p.add_argument("--out");a=p.parse_args()
  try:
-  s=json.dumps(evaluate(load(a.inventory),load(a.advisories)),indent=2,sort_keys=True)+"\\n"
+  s=json.dumps(evaluate(load(a.inventory),load(a.advisories)),indent=2,sort_keys=True)+"\n"
   if a.out:Path(a.out).write_text(s,encoding="utf-8")
   else:print(s,end="")
   return 0
