@@ -1,42 +1,102 @@
 from __future__ import annotations
-import argparse,json,sys
+import argparse, json, sys
 from pathlib import Path
-MAX_BYTES=10_000_000
+
+MAX_BYTES = 10_000_000
 
 def load(path):
- raw=Path(path).read_bytes()
- if len(raw)>MAX_BYTES: raise ValueError(f"{path}: exceeds 10 MB")
- def pairs(items):
-  d={}
-  for k,v in items:
-   if k in d: raise ValueError(f"duplicate JSON key: {k}")
-   d[k]=v
-  return d
- obj=json.loads(raw.decode("utf-8","strict"),object_pairs_hook=pairs,parse_constant=lambda x: (_ for _ in ()).throw(ValueError(f"invalid number: {x}")))
- if not isinstance(obj,dict): raise ValueError(f"{path}: expected object")
- return obj
+    raw = Path(path).read_bytes()
+    if len(raw) > MAX_BYTES:
+        raise ValueError(f"{path}: exceeds 10 MB")
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError(f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+    obj = json.loads(
+        raw.decode("utf-8", "strict"),
+        object_pairs_hook=pairs,
+        parse_constant=lambda token: (_ for _ in ()).throw(ValueError(f"invalid number: {token}")),
+    )
+    if not isinstance(obj, dict):
+        raise ValueError(f"{path}: expected object")
+    return obj
 
-def evaluate(inventory,feed):
- assets,advisories=inventory.get("assets"),feed.get("advisories")
- if not isinstance(assets,list) or not isinstance(advisories,list): raise ValueError("assets and advisories must be arrays")
- out=[]
- for ai,a in enumerate(assets):
-  if not isinstance(a,dict) or not isinstance(a.get("components"),list): raise ValueError(f"assets[{ai}].components must be an array")
-  for ci,c in enumerate(a["components"]):
-   if not isinstance(c,dict) or not all(isinstance(c.get(k),str) and c[k] for k in ("name","version","ecosystem")): raise ValueError(f"component {ai}:{ci} requires name/version/ecosystem")
-   matches=[]
-   for vi,v in enumerate(advisories):
-    if not isinstance(v,dict) or not all(isinstance(v.get(k),str) and v[k] for k in ("id","package","ecosystem")) or not isinstance(v.get("affected_versions"),list): raise ValueError(f"advisories[{vi}] is malformed")
-    if v["package"]==c["name"] and v["ecosystem"]==c["ecosystem"] and c["version"] in v["affected_versions"]: matches.append(v)
-   for v in matches: out.append({"asset_id":a.get("asset_id","unknown"),"package":c["name"],"version":c["version"],"ecosystem":c["ecosystem"],"advisory_id":v["id"],"status":"potential_match","confidence":"limited_exact_version","evidence":{"match":"exact_version_string"},"limitations":["No version-range or vendor-backport evaluation.","No reachability or exploitability claim."]})
- return {"schema_version":"1.0","mode":"offline_only","network_activity":False,"results":sorted(out,key=lambda x:(x["asset_id"],x["package"],x["advisory_id"]))}
+def evaluate(inventory, feed):
+    assets, advisories = inventory.get("assets"), feed.get("advisories")
+    if not isinstance(assets, list) or not isinstance(advisories, list):
+        raise ValueError("assets and advisories must be arrays")
+    validated_advisories = []
+    seen_advisory_ids = set()
+    for index, advisory in enumerate(advisories):
+        if not isinstance(advisory, dict) or not all(
+            isinstance(advisory.get(key), str) and advisory[key]
+            for key in ("id", "package", "ecosystem")
+        ):
+            raise ValueError(f"advisories[{index}] requires id/package/ecosystem")
+        versions = advisory.get("affected_versions")
+        if not isinstance(versions, list) or any(not isinstance(version, str) or not version for version in versions):
+            raise ValueError(f"advisories[{index}].affected_versions must contain non-empty strings")
+        if advisory["id"] in seen_advisory_ids:
+            raise ValueError(f"duplicate advisory id: {advisory['id']}")
+        seen_advisory_ids.add(advisory["id"])
+        validated_advisories.append(advisory)
+    results = []
+    for asset_index, asset in enumerate(assets):
+        if not isinstance(asset, dict) or not isinstance(asset.get("components"), list):
+            raise ValueError(f"assets[{asset_index}].components must be an array")
+        asset_id = asset.get("asset_id", "unknown")
+        if not isinstance(asset_id, str) or not asset_id:
+            raise ValueError(f"assets[{asset_index}].asset_id must be non-empty text")
+        for component_index, component in enumerate(asset["components"]):
+            if not isinstance(component, dict) or not all(
+                isinstance(component.get(key), str) and component[key]
+                for key in ("name", "version", "ecosystem")
+            ):
+                raise ValueError(f"component {asset_index}:{component_index} requires name/version/ecosystem")
+            for advisory in validated_advisories:
+                if (
+                    advisory["package"] == component["name"]
+                    and advisory["ecosystem"] == component["ecosystem"]
+                    and component["version"] in advisory["affected_versions"]
+                ):
+                    results.append({
+                        "asset_id": asset_id,
+                        "package": component["name"],
+                        "version": component["version"],
+                        "ecosystem": component["ecosystem"],
+                        "advisory_id": advisory["id"],
+                        "status": "potential_match",
+                        "confidence": "limited_exact_version",
+                        "evidence": {"match": "exact_version_string"},
+                        "limitations": [
+                            "No version-range or vendor-backport evaluation.",
+                            "No reachability or exploitability claim.",
+                        ],
+                    })
+    results.sort(key=lambda item: (
+        item["asset_id"], item["ecosystem"], item["package"], item["version"], item["advisory_id"]
+    ))
+    return {"schema_version": "1.0", "mode": "offline_only", "network_activity": False, "results": results}
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument("--inventory",required=True);p.add_argument("--advisories",required=True);p.add_argument("--out");a=p.parse_args()
- try:
-  s=json.dumps(evaluate(load(a.inventory),load(a.advisories)),indent=2,sort_keys=True)+"\n"
-  if a.out:Path(a.out).write_text(s,encoding="utf-8")
-  else:print(s,end="")
-  return 0
- except (OSError,ValueError,json.JSONDecodeError) as e:print(f"vuln-proof: refused: {e}",file=sys.stderr);return 2
-if __name__=="__main__":raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inventory", required=True)
+    parser.add_argument("--advisories", required=True)
+    parser.add_argument("--out")
+    args = parser.parse_args()
+    try:
+        output = json.dumps(evaluate(load(args.inventory), load(args.advisories)), indent=2, sort_keys=True) + "\n"
+        if args.out:
+            Path(args.out).write_text(output, encoding="utf-8")
+        else:
+            print(output, end="")
+        return 0
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"vuln-proof: refused: {exc}", file=sys.stderr)
+        return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())
