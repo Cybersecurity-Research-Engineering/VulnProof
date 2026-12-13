@@ -1,11 +1,39 @@
 # VulnProof
 
-Offline, evidence-limited vulnerability verification and advisory triage.
+Offline, evidence-limited package/advisory triage. VulnProof never attempts exploitation or target validation.
 
-## Safety contract
-- Imports local SBOM/advisory/finding files only.
-- Does not exploit, probe, authenticate to, or modify target systems.
-- Distinguishes confirmed, rejected, and inconclusive outcomes; matching an advisory is not proof of exploitability.
+## Quick start
 
-## Status
-Initial implementation is being developed on a review branch. Not production-ready.
+Requires Python 3.11+.
+
+```bash
+python -m pip install .
+vuln-proof --inventory inventory.json --advisories advisories.json
+```
+
+Inventory:
+
+```json
+{"assets":[{"asset_id":"host-1","components":[{"name":"urllib3","version":"1.26.0","ecosystem":"pypi"}]}]}
+```
+
+Advisories:
+
+```json
+{"advisories":[{"id":"CVE-EXAMPLE","package":"urllib3","ecosystem":"pypi","affected_versions":["1.26.0"]}]}
+```
+
+The initial matcher uses exact package, ecosystem and version strings. Results are labelled `potential_match`; they are not confirmed vulnerabilities or exploitability findings.
+
+## Safety and limitations
+
+Local files only; no network requests, exploit execution, authentication, or system modification. Version ranges, vendor backports, reachability and runtime exploitability are not evaluated. A non-match is not proof of safety. Inputs are bounded to 10 MB; duplicate JSON keys and invalid UTF-8 are rejected.
+
+## Development
+
+```bash
+python -m pip install -e . pytest
+pytest -q
+```
+
+CI covers Python 3.11–3.13. Not production-ready.
