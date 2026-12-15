@@ -6,7 +6,7 @@ name = "cre-vulnproof"
 version = "0.1.0"
 description = "Offline evidence-limited advisory matching"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["packaging>=24.2"]
 [project.scripts]
 vuln-proof = "vulnproof.cli:main"
 [tool.setuptools.packages.find]
