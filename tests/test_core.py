@@ -35,7 +35,9 @@ def test_legacy_exact_match_is_not_exploitability_claim():
         },
     )
     assert result["results"][0]["status"] == "potential_match"
-    assert "No reachability" in " ".join(result["results"][0]["limitations"])
+    assert "not proof of runtime reachability or exploitability" in " ".join(
+        result["results"][0]["limitations"]
+    )
 
 
 def test_non_match_is_empty():
