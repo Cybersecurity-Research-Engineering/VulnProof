@@ -18,7 +18,7 @@ def load(path):
     obj = json.loads(
         raw.decode("utf-8", "strict"),
         object_pairs_hook=pairs,
-        parse_constant=lambda token: (_ for _ in ()).throw(ValueError(f"invalid number: {token}")),
+        parse_constant=lambda token: (_ for _ in ()).throw(ValueError(f"invalid number: {token})),
     )
     if not isinstance(obj, dict):
         raise ValueError(f"{path}: expected object")
@@ -44,12 +44,16 @@ def evaluate(inventory, feed):
         seen_advisory_ids.add(advisory["id"])
         validated_advisories.append(advisory)
     results = []
+    seen_asset_ids = set()
     for asset_index, asset in enumerate(assets):
         if not isinstance(asset, dict) or not isinstance(asset.get("components"), list):
             raise ValueError(f"assets[{asset_index}].components must be an array")
-        asset_id = asset.get("asset_id", "unknown")
-        if not isinstance(asset_id, str) or not asset_id:
-            raise ValueError(f"assets[{asset_index}].asset_id must be non-empty text")
+        asset_id = asset.get("asset_id")
+        if not isinstance(asset_id, str) or not asset_id.strip():
+            raise ValueError(f"assets[{asset_index}] requires a non-empty asset_id")
+        if asset_id in seen_asset_ids:
+            raise ValueError(f"duplicate asset_id: {asset_id}")
+        seen_asset_ids.add(asset_id)
         for component_index, component in enumerate(asset["components"]):
             if not isinstance(component, dict) or not all(
                 isinstance(component.get(key), str) and component[key]
