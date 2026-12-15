@@ -351,9 +351,10 @@ def _evaluate_range(candidate: str, range_record: dict[str, Any], ecosystem: str
         raise ValueError("a range cannot mix fixed and last_affected events")
 
     limits = [value for kind, value in parsed_events if kind == "limit"]
-    if limits and not any(
+    finite_limits = [limit for limit in limits if limit != "*"]
+    if finite_limits and not any(
         compare_versions(candidate, limit, range_type, ecosystem) < 0
-        for limit in limits if limit != "*"
+        for limit in finite_limits
     ):
         return False
 
@@ -403,7 +404,9 @@ def _package_identity_matches(component: dict[str, Any], package: dict[str, Any]
         return False
     if component_ecosystem.casefold() != advisory_ecosystem.casefold():
         return False
-    if component_ecosystem.casefold() == "pypi":
+    if advisory_name == "*":
+        names_match = True
+    elif component_ecosystem.casefold() == "pypi":
         names_match = _normalize_pypi_name(component_name) == _normalize_pypi_name(advisory_name)
     else:
         names_match = component_name == advisory_name
